@@ -113,7 +113,7 @@ def cyc_lengths(subs):
     """l(K,H) = length of the shortest subnormal chain K = K_0 < K_1 < ... < K_r = H with K_{i-1} normal in K_i and
     K_i/K_{i-1} cyclic (BFS downwards from H).  Returns {(K,H): l}.  Quotients are automatically p-groups when
     O^p(H) <= K.  For abelian H/K this is the minimal number of cyclic factors, i.e. rank_p(H/K)."""
-    key = id(subs)
+    key = frozenset(subs)          # (not id(subs): ids are reused after garbage collection)
     if key in _CYC_CACHE:
         return _CYC_CACHE[key]
     from collections import deque
@@ -415,6 +415,8 @@ HTML = r"""<!DOCTYPE html>
  .hint{color:#555;font-size:13px}
  #info{min-height:3.6em;margin:6px 0;padding:8px 12px;border:1px solid #d5dbe3;border-radius:6px;background:#fff;line-height:1.5;font-size:14px}
  #info .yes{color:#0a7d2a;font-weight:700} #info .no{color:#b3261e;font-weight:700} #info .open{color:#9a6700;font-weight:700}
+ .node.up{filter:drop-shadow(0 0 5px #ef6c00)} .arrow.hl{stroke:#ef6c00 !important;opacity:1 !important}
+ #hov{position:absolute;left:8px;top:8px;max-width:400px;max-height:55%;overflow:auto;background:#fffbf3;border:1.5px solid #ef6c00;border-radius:6px;padding:6px 10px;font-size:12.5px;line-height:1.45;display:none;pointer-events:none;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.15)}
  #view{border:1px solid #cfd6df;border-radius:6px;background:#fff;height:74vh;position:relative;overflow:hidden}
  svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab} svg.panning{cursor:grabbing}
  .node{cursor:move} .blk{cursor:move} .arrow{fill:none;stroke-linecap:round}
@@ -431,9 +433,9 @@ HTML = r"""<!DOCTYPE html>
  <label><input type="checkbox" id="allh"> cross arrows at all heights</label> <label title="inclusions that follow by composing two others (dotted) are hidden"><input type="checkbox" id="hideimp"> hide implied (composite) inclusions</label> <button id="reset">Reset layout</button><button id="clear">Clear selection</button>
 </div>
 <div class="hint">Drag a point, or a whole copy by its background &middot; drag the background to pan &middot; wheel: zoom out and more primes / chromatic heights appear
- &middot; click two points (no dragging) to test whether one prime contains the other &middot; hover highlights a tower and its arrows.</div>
+ &middot; click two points (no dragging) to test whether one prime contains the other &middot; hover a point: all primes containing it are highlighted and listed, with the inclusion arrows in orange.</div>
 <div id="info"></div>
-<div id="view"><svg id="svg"></svg></div>
+<div id="view"><div id="hov"></div><svg id="svg"></svg></div>
 <div class="legend" style="margin-top:8px">
  <span><svg width="26" height="18" style="display:inline;cursor:default"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="2" stroke-dasharray="3 2"/></svg> dense point P(H,*,1)</span>
  <span><svg width="26" height="18" style="display:inline;cursor:default"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="1.8" stroke-dasharray="1 2.4" stroke-linecap="round"/></svg> P(H,p,n), 2 &le; n &lt; &infin;</span>
@@ -616,14 +618,20 @@ function build(newP, newH){
     addArrow(nodes[e.k+"|"+j+"|0"], nodes[e.l+"|"+j+"|0"], st); });
   sel = sel.map(s => nodes[s.k+"|"+s.j+"|"+s.n]).filter(Boolean); refresh();
   return L; }
-function hover(nd, on){ svg.classList.toggle("dim", on); allNodes.forEach(n => n.g.classList.remove("hl")); allArrows.forEach(A => A.el.classList.remove("hl"));
-  if(!on) return;
-  allNodes.forEach(n => { if(n.k === nd.k && (n.j === nd.j || n.n === 1)) n.g.classList.add("hl"); });
-  allArrows.forEach(A => { if((A.a.k === nd.k && A.a.j === nd.j) || (A.b.k === nd.k && A.b.j === nd.j) && A.cross) A.el.classList.add("hl");
-    if(A.cross && (A.a === nd || A.b === nd)){ A.el.classList.add("hl"); A.a.g.classList.add("hl"); A.b.g.classList.add("hl"); } });
-  allArrows.forEach(A => { if(!A.cross && A.a.k === nd.k && (A.a.j === nd.j || A.b.n === 1) && A.j === nd.j) A.el.classList.add("hl"); }); }
+function hover(nd, on){ svg.classList.toggle("dim", on); allNodes.forEach(n => n.g.classList.remove("hl","up")); allArrows.forEach(A => A.el.classList.remove("hl"));
+  const hv = document.getElementById("hov"); if(!on){ hv.style.display = "none"; return; }
+  nd.g.classList.add("hl");
+  // primes containing nd: every Q with nd ⊆ Q (decided by the inclusion rule), plus everything reachable along drawn arrows
+  const up = new Set(); allNodes.forEach(n => { if(n !== nd && !(false) && incl(tupleOf(nd), tupleOf(n)).st === "yes") up.add(n); });
+  const seen = new Set([nd]), queue = [nd];
+  while(queue.length){ const x = queue.shift(); x.arrows.forEach(A => { if(A.a !== x || A.temp || (false)) return; A.el.classList.add("hl");
+    if(!seen.has(A.b)){ seen.add(A.b); up.add(A.b); queue.push(A.b); } }); }
+  up.forEach(n => n.g.classList.add("hl","up"));
+  const L = [...up].sort((x,y) => (x.k - y.k) || (nOf(y) - nOf(x))).map(n => nm(tupleOf(n)));
+  hv.innerHTML = `<b>${nm(tupleOf(nd))}</b> is contained in ${L.length} other prime${L.length === 1 ? "" : "s"}` + (L.length ? ":<br>" + L.join(", ") : " (it is a maximal point here)") +
+    `<br><span style="color:#777">orange arrows: inclusions along drawn arrows</span>`;
+  hv.style.display = "block"; }
 
-// ---------------------------------------------------------------- containment test
 function relOf(p, k, l){ return D.rel[p+":"+k+":"+l]; }
 function tupleOf(nd){ return {k:nd.k, p: nd.n === 1 ? 0 : PR[nd.j], n: nOf(nd)}; }
 function nm(a){ return a.n === 1 ? `P(${nameC(a.k)},*,1)` : `P(${nameC(a.k)},${a.p},${a.n === Infinity ? "∞" : a.n})`; }

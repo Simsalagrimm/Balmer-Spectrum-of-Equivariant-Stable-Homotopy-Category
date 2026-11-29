@@ -172,6 +172,8 @@ HTML = r"""<!DOCTYPE html>
  #info{min-height:3.6em;margin:6px 0;padding:8px 12px;border:1px solid #d5dbe3;border-radius:6px;background:#fff;line-height:1.5;font-size:14px}
  #info .yes{color:#0a7d2a;font-weight:700} #info .no{color:#b3261e;font-weight:700} #info .open{color:#9a6700;font-weight:700}
  #info .ref{color:#1a4f9c;font-size:13px}
+ .node.up{filter:drop-shadow(0 0 5px #ef6c00)} .arrow.hl{stroke:#ef6c00 !important;opacity:1 !important}
+ #hov{position:absolute;left:8px;top:8px;max-width:400px;max-height:55%;overflow:auto;background:#fffbf3;border:1.5px solid #ef6c00;border-radius:6px;padding:6px 10px;font-size:12.5px;line-height:1.45;display:none;pointer-events:none;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.15)}
  #view{border:1px solid #cfd6df;border-radius:6px;background:#fff;height:74vh;position:relative;overflow:hidden}
  svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab} svg.panning{cursor:grabbing}
  .node{cursor:move} .arrow{fill:none;stroke-linecap:round}
@@ -192,9 +194,9 @@ HTML = r"""<!DOCTYPE html>
  <button id="reset">Reset layout</button><button id="clear">Clear selection</button>
 </div>
 <div class="hint">Choose a prime p (primes dividing |G| are listed; for other primes all copies are disconnected) &middot; drag points &middot; drag background to pan &middot; wheel zooms (zooming out adds chromatic heights)
- &middot; click two points to test inclusion (the propositions used are cited) &middot; hover highlights a tower &middot; below the towers: Spec A(G) localised at p with the comparison map &rho; (purple dashed arrows).</div>
+ &middot; click two points to test inclusion (the propositions used are cited) &middot; hover a point: all primes containing it are highlighted and listed, with the inclusion arrows in orange &middot; below the towers: Spec A(G) localised at p with the comparison map &rho; (purple dashed arrows).</div>
 <div id="info"></div>
-<div id="view"><svg id="svg"></svg></div>
+<div id="view"><div id="hov"></div><svg id="svg"></svg></div>
 <div class="legend" style="margin-top:8px">
  <span><svg width="26" height="18" style="display:inline"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="2" stroke-dasharray="3 2"/></svg> dense point P(H,*,1)</span>
  <span><svg width="26" height="18" style="display:inline"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="1.8" stroke-dasharray="1 2.4" stroke-linecap="round"/></svg> P(H,p,n), 2 &le; n &lt; &infin;</span>
@@ -363,11 +365,21 @@ function build(newP, newH){
   return {W, Ht}; }
 function rhoName(k, n){ return n === 1 ? `p(${nameC(k)},0)` : `p(${nameC(k)},${p})`; }
 function clickSp(nd){ sel = []; spSel = nd; refresh(); }
-function hover(nd, on){ svg.classList.toggle("dim", on); allNodes.forEach(n => n.g.classList.remove("hl")); allArrows.forEach(A => A.el.classList.remove("hl"));
-  if(!on) return;
-  allNodes.forEach(n => { if(n.k === nd.k) n.g.classList.add("hl"); });
-  allArrows.forEach(A => { if(!A.cross && A.k === nd.k) A.el.classList.add("hl");
-    if(A.cross && (A.a.k === nd.k || A.b.k === nd.k)){ A.el.classList.add("hl"); A.a.g.classList.add("hl"); A.b.g.classList.add("hl"); } }); }
+function nOfS(n){ return n.sp ? 0 : (n.n === 0 ? 1e9 : n.n); }
+function nmAny(n){ return n.sp ? (n.key[0] === "g" ? `p(${nameC(n.k)},0)` : `p(H,${p}) [${comps()[-1-n.k].map(nameC).join(", ")}]`) : nm(n); }
+function hover(nd, on){ svg.classList.toggle("dim", on); allNodes.forEach(n => n.g.classList.remove("hl","up")); allArrows.forEach(A => A.el.classList.remove("hl"));
+  const hv = document.getElementById("hov"); if(!on){ hv.style.display = "none"; return; }
+  nd.g.classList.add("hl");
+  // primes containing nd: every Q with nd ⊆ Q (decided by the inclusion rule), plus everything reachable along drawn arrows
+  const up = new Set(); allNodes.forEach(n => { if(n !== nd && !(n.sp || nd.sp) && incl(nd, n).st === "yes") up.add(n); });
+  const seen = new Set([nd]), queue = [nd];
+  while(queue.length){ const x = queue.shift(); x.arrows.forEach(A => { if(A.a !== x || A.temp || (A.el.classList.contains("rho"))) return; A.el.classList.add("hl");
+    if(!seen.has(A.b)){ seen.add(A.b); up.add(A.b); queue.push(A.b); } }); }
+  up.forEach(n => n.g.classList.add("hl","up"));
+  const L = [...up].sort((x,y) => (x.sp - y.sp) || (x.k - y.k) || (nOfS(y) - nOfS(x))).map(n => nmAny(n));
+  hv.innerHTML = `<b>${nmAny(nd)}</b> is contained in ${L.length} other prime${L.length === 1 ? "" : "s"}` + (L.length ? ":<br>" + L.join(", ") : " (it is a maximal point here)") +
+    `<br><span style="color:#777">orange arrows: inclusions along drawn arrows</span>`;
+  hv.style.display = "block"; }
 
 // ---------------------------------------------------------------- inclusion test, with references
 const REF = {

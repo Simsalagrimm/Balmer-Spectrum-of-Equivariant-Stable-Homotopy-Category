@@ -6,3 +6,4 @@ Python 3, no external packages needed for the HTML output (matplotlib only for P
 python group_spectra.py S4
 python group_spectra.py Z2xZ4 --out Z2xZ4_all.html
 python orbit_category.py A4
+python orbit_category.py --pres 'a,b | a^4, b^2, (ab)^2' --out D4_orbit_category

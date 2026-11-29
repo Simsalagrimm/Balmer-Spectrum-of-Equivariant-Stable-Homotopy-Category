@@ -23,6 +23,8 @@ HTML = r"""<!DOCTYPE html>
  .hint{color:#555;font-size:13px}
  #info{min-height:3.6em;margin:6px 0;padding:8px 12px;border:1px solid #d5dbe3;border-radius:6px;background:#fff;line-height:1.5;font-size:14px}
  #info .yes{color:#0a7d2a;font-weight:700} #info .no{color:#b3261e;font-weight:700} #info .ref{color:#1a4f9c;font-size:13px}
+ .node.up{filter:drop-shadow(0 0 5px #ef6c00)} .arrow.hl{stroke:#ef6c00 !important;opacity:1 !important}
+ #hov{position:absolute;left:8px;top:8px;max-width:400px;max-height:55%;overflow:auto;background:#fffbf3;border:1.5px solid #ef6c00;border-radius:6px;padding:6px 10px;font-size:12.5px;line-height:1.45;display:none;pointer-events:none;z-index:5;box-shadow:0 2px 6px rgba(0,0,0,.15)}
  #view{border:1px solid #cfd6df;border-radius:6px;background:#fff;height:74vh;position:relative;overflow:hidden}
  svg{width:100%;height:100%;display:block;touch-action:none;cursor:grab} svg.panning{cursor:grabbing}
  .node{cursor:move} .arrow{fill:none;stroke-linecap:round}
@@ -38,9 +40,9 @@ HTML = r"""<!DOCTYPE html>
  <label>prime p for the lattice selection: <select id="psel"></select></label>
  <button id="reset">Reset layout</button><button id="clear">Clear selection</button>
 </div>
-<div class="hint">Left: subgroup lattice &mdash; click two subgroups K, H: arrows point to the closed points p(K,p), p(H,p) of Spec A(G) (equal iff O<sup>p</sup>(K) ~ O<sup>p</sup>(H)) &middot; drag points &middot; drag background to pan &middot; wheel zooms (zooming out adds more primes = more layers) &middot; click two points to compare them &middot; hover highlights the arrows at a point.</div>
+<div class="hint">Left: subgroup lattice &mdash; click two subgroups K, H: arrows point to the closed points p(K,p), p(H,p) of Spec A(G) (equal iff O<sup>p</sup>(K) ~ O<sup>p</sup>(H)) &middot; drag points &middot; drag background to pan &middot; wheel zooms (zooming out adds more primes = more layers) &middot; click two points to compare them &middot; hover a point: all primes containing it are highlighted and listed, with the inclusion arrows in orange.</div>
 <div id="info"></div>
-<div id="view"><svg id="svg"></svg></div>
+<div id="view"><div id="hov"></div><svg id="svg"></svg></div>
 <div class="legend" style="margin-top:8px">
  <span><svg width="26" height="18" style="display:inline"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="2" stroke-dasharray="3 2"/></svg> generic point p(H,0)</span>
  <span><svg width="26" height="18" style="display:inline"><circle cx="13" cy="9" r="8" fill="#ddd" stroke="#000" stroke-width="2.6"/></svg> closed point p(H,p)</span>
@@ -158,8 +160,20 @@ function build(newP){
   sel = sel.map(s => nodes.find(n => n.key === s.key)).filter(Boolean);
   latSel = latSel.filter(i => latNodes[i]);
   refresh(); return {W, top, LX, LY}; }
-function hover(n,on){ svg.classList.toggle("dim",on); nodes.forEach(x=>x.g.classList.remove("hl")); arrows.forEach(A=>A.el.classList.remove("hl")); if(!on) return;
-  n.g.classList.add("hl"); n.arrows.forEach(A=>{ A.el.classList.add("hl"); A.a.g.classList.add("hl"); A.b.g.classList.add("hl"); }); }
+function hover(nd, on){ svg.classList.toggle("dim", on); nodes.forEach(n => n.g.classList.remove("hl","up")); arrows.forEach(A => A.el.classList.remove("hl"));
+  const hv = document.getElementById("hov"); if(!on){ hv.style.display = "none"; return; }
+  nd.g.classList.add("hl");
+  // primes containing nd: every Q with nd ⊆ Q (decided by the inclusion rule), plus everything reachable along drawn arrows
+  const up = new Set(); nodes.forEach(n => { if(n !== nd && !(n.kind === "lat" || nd.kind === "lat") && incl(nd, n).st === "yes") up.add(n); });
+  const seen = new Set([nd]), queue = [nd];
+  while(queue.length){ const x = queue.shift(); x.arrows.forEach(A => { if(A.a !== x || A.temp || (A.a.kind === "lat" || A.b.kind === "lat")) return; A.el.classList.add("hl");
+    if(!seen.has(A.b)){ seen.add(A.b); up.add(A.b); queue.push(A.b); } }); }
+  up.forEach(n => n.g.classList.add("hl","up"));
+  const L = [...up].sort((x,y) => (x.kind < y.kind ? -1 : 1)).map(n => nm(n));
+  hv.innerHTML = `<b>${nm(nd)}</b> is contained in ${L.length} other prime${L.length === 1 ? "" : "s"}` + (L.length ? ":<br>" + L.join(", ") : " (it is a maximal point here)") +
+    `<br><span style="color:#777">orange arrows: inclusions along drawn arrows</span>`;
+  hv.style.display = "block"; }
+
 function clickLat(n){ const id = n.id;
   if(latSel.length === 2) latSel = [id]; else if(latSel.includes(id)) latSel = latSel.filter(x => x !== id); else latSel.push(id);
   if(latSel.length === 2 && D.lat.nodes[latSel[0]].order > D.lat.nodes[latSel[1]].order) latSel.reverse(); refresh(); }
